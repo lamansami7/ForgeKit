@@ -182,7 +182,14 @@ def check_firewall() -> list[dict[str, str]]:
 
     if shutil.which("ufw"):
         try:
-            result = subprocess.run(["ufw", "status"], capture_output=True, text=True, timeout=5)
+            result = subprocess.run(
+                ["ufw", "status"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return finding("info", f"ufw status unavailable ({type(exc).__name__})")
         output = (result.stdout + result.stderr).lower()
@@ -199,7 +206,12 @@ def check_firewall() -> list[dict[str, str]]:
     if shutil.which("firewall-cmd"):
         try:
             result = subprocess.run(
-                ["firewall-cmd", "--state"], capture_output=True, text=True, timeout=5
+                ["firewall-cmd", "--state"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return finding("info", f"firewalld status unavailable ({type(exc).__name__})")

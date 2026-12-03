@@ -6,12 +6,12 @@ import sys
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
+from conftest import make_runner
 
 from forgekit.cli import app
 from forgekit.services.backup_service import create_backup
 
-runner = CliRunner()
+runner = make_runner()
 
 
 def _source(tmp_path: Path) -> Path:

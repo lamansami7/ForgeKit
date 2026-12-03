@@ -4,7 +4,6 @@ import importlib.metadata as importlib_metadata
 import platform
 import shutil
 import sys
-from pathlib import Path
 
 import typer
 
@@ -65,25 +64,16 @@ def _run_doctor(as_json: bool, verbose: bool, custom_path: str | None = None) ->
             }
         )
     except importlib_metadata.PackageNotFoundError:
-        # Try dev install (not installed via pip)
-        if Path(__file__).resolve().exists():
-            checks.append(
-                {
-                    "name": "Installation",
-                    "status": "warn",
-                    "message": "Running from source (not pip installed)",
-                    "fix": "pip install -e .  or  pip install .",
-                }
-            )
-        else:
-            checks.append(
-                {
-                    "name": "Installation",
-                    "status": "fail",
-                    "message": "forgekit not installed",
-                    "fix": "pip install .",
-                }
-            )
+        # Not installed via pip; the running code itself proves the source tree
+        # is usable, so this is a warning, not a failure.
+        checks.append(
+            {
+                "name": "Installation",
+                "status": "warn",
+                "message": "Running from source (not pip installed)",
+                "fix": "pip install -e .  or  pip install .",
+            }
+        )
 
     # 3. Dependencies
     for dep in ("typer", "rich", "psutil", "requests", "tomlkit"):

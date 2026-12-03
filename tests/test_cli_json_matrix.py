@@ -2,12 +2,12 @@
 
 import json
 
-from typer.testing import CliRunner
+from conftest import make_runner
 
 from forgekit.cli import app
 from forgekit.models.network_info import ConnectivityCheck, DnsResult, HttpResult, PingResult
 
-runner = CliRunner()
+runner = make_runner()
 
 
 def test_network_command_json_and_exit_codes(monkeypatch):

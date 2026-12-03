@@ -1,6 +1,7 @@
 """Backup and restore commands."""
 
 import tarfile
+import zlib
 from pathlib import Path
 
 import typer
@@ -149,7 +150,7 @@ def restore_cmd(
                 )
             console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
-    except (OSError, ValueError, EOFError, tarfile.TarError) as exc:
+    except (OSError, ValueError, EOFError, tarfile.TarError, zlib.error) as exc:
         _fail(f"Restore failed: {exc}", json)
     if json:
         print_json(result)

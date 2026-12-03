@@ -2,7 +2,7 @@
 
 import typer
 
-from forgekit.output import cli_error, create_table, get_console, print_json
+from forgekit.output import cli_error, create_table, get_console, print_json, propagate_group_json
 from forgekit.services.package_service import (
     check_updates_generic,
     detect_managers,
@@ -19,6 +19,7 @@ def packages_main(
     ctx: typer.Context,
     json: bool = typer.Option(False, "--json", help="Output as JSON"),
 ) -> None:
+    propagate_group_json(ctx, json)
     if ctx.invoked_subcommand is None:
         _show_packages(json)
 
@@ -106,9 +107,12 @@ def updates_cmd(
         cli_error("No package manager detected.", json)
 
     info = check_updates_generic(mgr)
+    # An unimplemented check (a "note", no "error") is informational, not a
+    # failure: scripts must be able to tell "unavailable" from "errored".
+    errored = not info.get("available") and info.get("error")
     if json:
         print_json(info)
-        if not info.get("available"):
+        if errored:
             raise typer.Exit(1)
         return
 
@@ -116,7 +120,9 @@ def updates_cmd(
         console.print(
             f"[yellow]{info.get('error') or info.get('note') or 'Update status unavailable'}[/yellow]"
         )
-        raise typer.Exit(1)
+        if errored:
+            raise typer.Exit(1)
+        return
     if info.get("upgradable_count") is not None:
         console.print(f"[bold]Upgradable: {info['upgradable_count']}[/bold]")
         if info.get("upgradable"):

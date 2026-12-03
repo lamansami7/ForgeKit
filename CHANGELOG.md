@@ -6,7 +6,52 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 
-Nothing yet.
+Fixed and hardened during the 2026-12 audit.
+
+### Fixed
+- Group-level `--json` was silently ignored (`forge system --json memory`
+  printed a Rich table). It now reaches the leaf command, matching
+  `forge --json system memory`.
+- A corrupt trailing gzip member in an archive raised a raw `zlib.error` that
+  escaped all exception handling: `backup verify` and `backup restore`
+  crashed with a traceback instead of reporting an invalid archive.
+- `git branches` on a detached HEAD showed the decorated pseudo-entry
+  `(HEAD detached at …)` as a truncated branch name and lost the current
+  branch. The pseudo-entry is skipped and the format uses a tab delimiter so
+  branch names with spaces cannot be mis-split.
+- Subprocess output was decoded with the process locale, so non-ASCII git
+  output (commit messages, authors, filenames) could raise
+  `UnicodeDecodeError` under a non-UTF-8 locale. All subprocess decoding now
+  uses UTF-8 with replacement.
+- `security scan` text mode showed only the risky-pattern findings while JSON
+  mode reported the general checks too; both modes now render the same data.
+- `packages updates` exited 1 for managers whose update check is not
+  implemented, indistinguishable from a real error. A note-only result is now
+  informational (exit 0); errors still exit 1.
+- `dnf check-update` failures (exit codes other than 0/100) returned no
+  `error` field, so the failure reason was invisible.
+- `doctor` contained an unreachable "forgekit not installed" branch; the
+  tautological check was removed.
+- `check_ssh_permissions` ignored file ownership, so private keys owned by
+  another user passed the audit despite sshd `StrictModes` refusing them.
+- A failed `_RestoreTransaction` construction could leave an orphaned
+  `.forgekit-restore-*` journal directory and the destination root behind; a
+  failed restore still leaves nothing.
+- A successful restore whose journal entries could not be unlinked still
+  reported plain success; the result now carries
+  `journal_cleanup_incomplete` when originals had to remain in the journal.
+- Archives containing members that differ only in case were accepted and
+  silently clobbered each other on case-insensitive filesystems; they are now
+  rejected.
+- Restored file content and directory entries are now `fsync`ed before
+  publication, closing a power-loss window where a replaced file could lose
+  both the new and the original bytes.
+
+### Changed
+- The dev extra pins `click>=8.2`: the test suite relies on separate stderr
+  capture, which only Click 8.2+ guarantees.
+- The CLI runner used by the stderr-sensitive tests adapts to the installed
+  Click release.
 
 ## [0.2.0] - 2026-11-21
 

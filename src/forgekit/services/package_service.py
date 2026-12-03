@@ -43,6 +43,8 @@ def detect_managers(refresh: bool = False) -> list[dict[str, str | None]]:
                     [info["check"], info["version_arg"]],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=5,
                 )
                 out = (r.stdout or r.stderr or "").strip().splitlines()
@@ -111,7 +113,14 @@ def check_updates_dnf() -> dict[str, object]:
             timeout=15,
             env={**os.environ, "LC_ALL": "C"},
         )
-        # dnf check-update returns 100 if updates available, 0 if none
+        # dnf check-update returns 100 if updates available, 0 if none; any
+        # other exit code means the check itself failed (repo or cache error).
+        if r.returncode not in (0, 100):
+            return {
+                "manager": "dnf",
+                "available": False,
+                "error": r.stderr.strip() or f"dnf check-update exited {r.returncode}",
+            }
         if r.returncode in (0, 100):
             lines = [l for l in r.stdout.splitlines() if l.strip() and not l.startswith("Last")]
             import re

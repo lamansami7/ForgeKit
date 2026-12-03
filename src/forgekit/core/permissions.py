@@ -22,11 +22,15 @@ def is_world_writable(path: Path) -> bool:
 
 
 def check_ssh_permissions(home: Path | None = None) -> list[dict[str, str]]:
-    """Report permission concerns without reading SSH files or following links."""
+    """Report permission and ownership concerns without reading SSH files or following links."""
     ssh_dir = (home or Path.home()) / ".ssh"
     issues: list[dict[str, str]] = []
+    # sshd StrictModes also validates ownership; a file owned by another user
+    # is refused even when its mode bits look correct.
+    euid = os.geteuid() if hasattr(os, "geteuid") else None
     try:
-        mode = ssh_dir.lstat().st_mode
+        st = ssh_dir.lstat()
+        mode = st.st_mode
     except FileNotFoundError:
         return issues
     except OSError as exc:
@@ -39,6 +43,14 @@ def check_ssh_permissions(home: Path | None = None) -> list[dict[str, str]]:
                 "severity": "warn",
             }
         ]
+    if euid is not None and st.st_uid not in (euid, 0):
+        issues.append(
+            {
+                "path": str(ssh_dir),
+                "issue": f"owned by uid {st.st_uid}, expected {euid} or root",
+                "severity": "warn",
+            }
+        )
     if mode & 0o077:
         issues.append(
             {
@@ -50,7 +62,8 @@ def check_ssh_permissions(home: Path | None = None) -> list[dict[str, str]]:
     for name in ("id_rsa", "id_ed25519", "id_ecdsa", "authorized_keys", "config"):
         path = ssh_dir / name
         try:
-            mode = path.lstat().st_mode
+            st = path.lstat()
+            mode = st.st_mode
         except FileNotFoundError:
             continue
         except OSError as exc:
@@ -67,6 +80,14 @@ def check_ssh_permissions(home: Path | None = None) -> list[dict[str, str]]:
                 }
             )
             continue
+        if euid is not None and st.st_uid not in (euid, 0):
+            issues.append(
+                {
+                    "path": str(path),
+                    "issue": f"owned by uid {st.st_uid}, expected {euid} or root",
+                    "severity": "warn",
+                }
+            )
         unsafe = mode & (0o077 if name.startswith("id_") else 0o022)
         if unsafe:
             issues.append(

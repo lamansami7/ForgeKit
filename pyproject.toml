@@ -41,6 +41,10 @@ dev = [
     "pytest-cov>=4.0.0",
     "ruff>=0.4.0",
     "build>=1.2.0",
+    # The test suite asserts on stderr separately from stdout, which only
+    # Click >= 8.2's CliRunner guarantees (mix_stderr was removed there).
+    # Typer itself still permits Click 8.0, so pin it here.
+    "click>=8.2",
 ]
 
 [project.urls]

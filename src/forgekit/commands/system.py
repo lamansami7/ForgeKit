@@ -6,7 +6,14 @@ from forgekit.constants import (
     DISK_CRITICAL_THRESHOLD,
     DISK_WARNING_THRESHOLD,
 )
-from forgekit.output import cli_error, create_panel, create_table, get_console, print_json
+from forgekit.output import (
+    cli_error,
+    create_panel,
+    create_table,
+    get_console,
+    print_json,
+    propagate_group_json,
+)
 from forgekit.services.system_service import (
     get_cpu_info,
     get_disk_info,
@@ -25,6 +32,7 @@ def system_main(
     ctx: typer.Context,
     json: bool = typer.Option(False, "--json", help="Output as JSON"),
 ) -> None:
+    propagate_group_json(ctx, json)
     if ctx.invoked_subcommand is None:
         # Show system summary
         summary = get_system_summary()

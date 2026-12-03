@@ -46,10 +46,22 @@ def check_tool(name: str, spec: dict[str, object]) -> dict[str, object]:
     details: str | None = None
     try:
         args = spec.get("version_args", ["--version"])
-        r = subprocess.run([path, *args], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(
+            [path, *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+        )
         if r.returncode and spec.get("fallback_args"):
             r = subprocess.run(
-                [path, *spec["fallback_args"]], capture_output=True, text=True, timeout=5
+                [path, *spec["fallback_args"]],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
             )
         lines = (r.stdout or r.stderr or "").strip().splitlines()
         if r.returncode == 0:

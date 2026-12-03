@@ -56,6 +56,11 @@ def run_command(
         cwd=str(cwd) if cwd else None,
         capture_output=True,
         text=True,
+        # Git and most CLI tools emit UTF-8 regardless of the process locale;
+        # decoding with the preferred locale can raise UnicodeDecodeError for
+        # non-ASCII output (commit messages, authors, filenames).
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         check=check,
         env=env,

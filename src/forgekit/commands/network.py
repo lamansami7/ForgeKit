@@ -2,7 +2,7 @@
 
 import typer
 
-from forgekit.output import create_table, get_console, print_json
+from forgekit.output import create_table, get_console, print_json, propagate_group_json
 from forgekit.services.network_service import (
     check_connectivity,
     check_http,
@@ -23,6 +23,7 @@ def net_main(
     json: bool = typer.Option(False, "--json", help="Output local network overview as JSON"),
 ) -> None:
     """Show local interfaces and bound sockets without making network requests."""
+    propagate_group_json(ctx, json)
     if ctx.invoked_subcommand is not None:
         return
     try:

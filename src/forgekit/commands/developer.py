@@ -2,7 +2,7 @@
 
 import typer
 
-from forgekit.output import create_table, get_console, print_json
+from forgekit.output import create_table, get_console, print_json, propagate_group_json
 from forgekit.services.developer_service import detect_all, path_diagnostics
 
 app = typer.Typer(help="Developer environment checks.", no_args_is_help=False)
@@ -14,6 +14,7 @@ def dev_main(
     ctx: typer.Context,
     json: bool = typer.Option(False, "--json", help="Output as JSON"),
 ) -> None:
+    propagate_group_json(ctx, json)
     if ctx.invoked_subcommand is None:
         _show_summary(json)
 

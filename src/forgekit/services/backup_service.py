@@ -19,6 +19,7 @@ import stat
 import tarfile
 import tempfile
 import time
+import zlib
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Callable, Iterator
 
@@ -347,6 +348,7 @@ def list_archive(archive: Path) -> list[dict[str, object]]:
 def _safe_members(tar: tarfile.TarFile) -> list[tuple[tarfile.TarInfo, tuple[str, ...]]]:
     result: list[tuple[tarfile.TarInfo, tuple[str, ...]]] = []
     seen: dict[tuple[str, ...], bool] = {}
+    seen_casefold: set[tuple[str, ...]] = set()
     required_dirs: set[tuple[str, ...]] = set()
     total_size = 0
     for index, member in enumerate(tar):
@@ -370,6 +372,10 @@ def _safe_members(tar: tarfile.TarFile) -> list[tuple[tarfile.TarInfo, tuple[str
             )
         if parts in seen:
             raise ValueError(f"Duplicate archive path: {name!r}")
+        lowered = tuple(part.casefold() for part in parts)
+        if lowered in seen_casefold:
+            raise ValueError(f"Duplicate archive path on case-insensitive filesystems: {name!r}")
+        seen_casefold.add(lowered)
         for i in range(1, len(parts)):
             if seen.get(parts[:i]) is False:
                 raise ValueError(f"Archive file is used as a parent directory: {name!r}")
@@ -401,11 +407,16 @@ def _check_compression(raw: BinaryIO) -> None:
             stream = opener(fileobj=raw, mode="rb")
         else:
             stream = opener(raw, mode="rb")
-        with stream:
-            while chunk := stream.read(_CHUNK_SIZE):
-                expanded += len(chunk)
-                if expanded > _MAX_EXPANDED_BYTES:
-                    raise ValueError("Archive expanded size exceeds the safety limit")
+        try:
+            with stream:
+                while chunk := stream.read(_CHUNK_SIZE):
+                    expanded += len(chunk)
+                    if expanded > _MAX_EXPANDED_BYTES:
+                        raise ValueError("Archive expanded size exceeds the safety limit")
+        except zlib.error as exc:
+            # zlib.error is not an OSError, so without this a corrupt deflate
+            # stream escapes every caller's handling and crashes the CLI.
+            raise ValueError(f"Corrupt compressed stream: {exc}") from exc
 
 
 def _verify_stream(raw: BinaryIO, expected_sha256: str | None = None) -> tuple[int, str]:
@@ -458,7 +469,15 @@ def verify_archive(archive: Path, expected_sha256: str | None = None) -> dict[st
             "errors": [],
             "sha256": actual_sha256,
         }
-    except (tarfile.TarError, OSError, EOFError, ValueError, lzma.LZMAError, RecursionError) as exc:
+    except (
+        tarfile.TarError,
+        OSError,
+        EOFError,
+        ValueError,
+        lzma.LZMAError,
+        zlib.error,
+        RecursionError,
+    ) as exc:
         return {"archive": str(archive), "valid": False, "member_count": 0, "errors": [str(exc)]}
 
 
@@ -599,7 +618,16 @@ class _RestoreTransaction:
         self._root_fd = root_fd
         self.name = f".forgekit-restore-{secrets.token_hex(8)}"
         os.mkdir(self.name, 0o700, dir_fd=root_fd)
-        self._fd = os.open(self.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+        try:
+            self._fd = os.open(
+                self.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd
+            )
+        except BaseException:
+            # Never leave an orphaned journal directory behind when the
+            # descriptor open fails after the directory was created.
+            with contextlib.suppress(OSError):
+                os.rmdir(self.name, dir_fd=root_fd)
+            raise
         logger.debug("restore journal created: %s", self.name)
         self.created_dirs: list[tuple[str, ...]] = []
         self._created_files: list[tuple[str, ...]] = []
@@ -621,6 +649,10 @@ class _RestoreTransaction:
         """Move an existing regular file into the journal, returning its entry name."""
         entry = f"{len(self._replaced):08d}"
         os.rename(name, entry, src_dir_fd=parent_fd, dst_dir_fd=self._fd)
+        # Make the journal rename durable before the original name is replaced:
+        # a crash must never lose the original without keeping a copy here.
+        with contextlib.suppress(OSError):
+            os.fsync(self._fd)
         self._replaced.append((parts, entry))
         return entry
 
@@ -631,16 +663,23 @@ class _RestoreTransaction:
     def record_created_file(self, parts: tuple[str, ...]) -> None:
         self._created_files.append(parts)
 
-    def commit(self) -> None:
-        """Drop preserved originals once every member was restored."""
+    def commit(self) -> list[str]:
+        """Drop preserved originals once every member was restored.
+
+        Returns the entries that could not be removed, so the caller can
+        report a leftover journal instead of silently claiming success.
+        """
+        leftovers: list[str] = []
         for _, entry in self._replaced:
             try:
                 os.unlink(entry, dir_fd=self._fd)
             except FileNotFoundError:
                 pass
             except OSError:
+                leftovers.append(entry)
                 logger.warning("Could not remove restore journal entry %s", entry)
         self._replaced.clear()
+        return leftovers
 
     def rollback(self) -> dict[str, object]:
         """Undo journaled mutations, newest first, and report the outcome."""
@@ -724,6 +763,8 @@ def _restore_file(
             shutil.copyfileobj(source, output, _CHUNK_SIZE)
             output.flush()
             os.fchmod(output.fileno(), member.mode & 0o777)
+            # Durability: never publish a truncated file after a power loss.
+            os.fsync(output.fileno())
         try:
             existing = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
         except FileNotFoundError:
@@ -751,6 +792,9 @@ def _restore_file(
             )
             if transaction is not None:
                 transaction.record_created_file(parts)
+        # Persist the new directory entry before the file is considered safe.
+        with contextlib.suppress(OSError):
+            os.fsync(parent_fd)
     finally:
         if fd >= 0:
             os.close(fd)
@@ -846,7 +890,14 @@ def restore_archive(
                 _snapshot_archive(source, archive, scratch)
                 try:
                     _verify_stream(scratch)
-                except (tarfile.TarError, OSError, EOFError, ValueError, lzma.LZMAError) as exc:
+                except (
+                    tarfile.TarError,
+                    OSError,
+                    EOFError,
+                    ValueError,
+                    lzma.LZMAError,
+                    zlib.error,
+                ) as exc:
                     raise ValueError(f"Archive verification failed: {exc}") from exc
                 with _open_tar(scratch) as tar:
                     members, base = _restore_plan(tar, archive, destination)
@@ -873,7 +924,13 @@ def restore_archive(
                             _remove_created_directories(anchor_fd, missing)
                             raise
                         try:
-                            transaction = _RestoreTransaction(root_fd)
+                            try:
+                                transaction = _RestoreTransaction(root_fd)
+                            except BaseException:
+                                # The journal may exist even if the transaction
+                                # object was never returned; leave nothing behind.
+                                _remove_created_directories(anchor_fd, missing)
+                                raise
                             try:
                                 _extract_members(tar, members, root_fd, transaction, overwrite)
                             except BaseException as exc:
@@ -902,12 +959,22 @@ def restore_archive(
                                 ) from exc
                             else:
                                 overwritten = transaction.replaced_count
-                                transaction.commit()
+                                leftovers = transaction.commit()
                                 transaction.close()
                         finally:
                             os.close(root_fd)
                     finally:
                         os.close(anchor_fd)
-        return {**base, "restored": len(members), "overwritten": overwritten, "status": "restored"}
+        result = {
+            **base,
+            "restored": len(members),
+            "overwritten": overwritten,
+            "status": "restored",
+        }
+        if leftovers:
+            # The originals survive inside the journal directory; report it
+            # instead of pretending cleanup completed.
+            result["journal_cleanup_incomplete"] = leftovers
+        return result
     except RecursionError as exc:
         raise ValueError("Archive metadata is nested too deeply") from exc

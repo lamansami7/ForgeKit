@@ -130,7 +130,12 @@ def ping_host(host: str, count: int = 4, timeout: int = 5) -> PingResult:
             cmd.append(resolved)
         try:
             result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=count * (timeout + 1) + 5
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=count * (timeout + 1) + 5,
             )
             output = result.stdout + result.stderr
             rtts = [float(m.group(1)) for m in re.finditer(r"time[=<]\s*([\d.]+)\s*ms", output)]

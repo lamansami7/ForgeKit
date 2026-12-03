@@ -4,7 +4,7 @@ from pathlib import Path
 
 import typer
 
-from forgekit.output import cli_error, create_table, get_console, print_json
+from forgekit.output import cli_error, create_table, get_console, print_json, propagate_group_json
 from forgekit.services.git_service import get_branches, get_git_status, inspect_path, is_git_repo
 from forgekit.utils import format_bytes
 
@@ -18,6 +18,7 @@ def git_main(
     path: str = typer.Option(".", "--path", "-p", help="Path to git repository"),
     json: bool = typer.Option(False, "--json", help="Output as JSON"),
 ) -> None:
+    propagate_group_json(ctx, json)
     if ctx.invoked_subcommand is None:
         _show_status(Path(path), json)
 

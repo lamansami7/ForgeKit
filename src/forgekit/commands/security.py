@@ -4,7 +4,7 @@ from pathlib import Path
 
 import typer
 
-from forgekit.output import cli_error, create_table, get_console, print_json
+from forgekit.output import cli_error, create_table, get_console, print_json, propagate_group_json
 from forgekit.services.security_service import check_security
 
 app = typer.Typer(help="Security diagnostics (non-invasive).", no_args_is_help=False)
@@ -17,6 +17,7 @@ def security_main(
     path: str | None = typer.Option(None, "--path", "-p", help="Path to scan (file or dir)"),
     json: bool = typer.Option(False, "--json", help="Output as JSON"),
 ) -> None:
+    propagate_group_json(ctx, json)
     if ctx.invoked_subcommand is None:
         _run_check(Path(path) if path else None, json)
 
@@ -105,16 +106,23 @@ def scan_cmd(
         print_json(all_findings)
         return
 
+    # Text and JSON modes must report the same data: render the general checks
+    # too, not only the risky-pattern scan of the selected file.
+    table = create_table(title=f"Scan: {p}")
+    table.add_column("Level", style="cyan")
+    table.add_column("Check", style="white")
+    table.add_column("Message", style="white")
+    table.add_column("Fix", style="dim")
+    for f in all_findings:
+        style = {"pass": "green", "warn": "yellow", "fail": "red", "info": "blue"}.get(
+            f["level"], "white"
+        )
+        table.add_row(
+            f"[{style}]{f['level'].upper()}[/{style}]",
+            f["check"],
+            f["message"][:80],
+            f.get("fix", "")[:60],
+        )
+    console.print(table)
     if not findings:
         console.print(f"[green]No risky patterns detected in {p}[/green]")
-    else:
-        table = create_table(title=f"Scan: {p}")
-        table.add_column("Level", style="cyan")
-        table.add_column("Message", style="white")
-        table.add_column("Fix", style="dim")
-        for f in findings:
-            style = {"warn": "yellow", "fail": "red", "info": "blue"}.get(f["level"], "white")
-            table.add_row(
-                f"[{style}]{f['level'].upper()}[/{style}]", f["message"], f.get("fix", "")
-            )
-        console.print(table)

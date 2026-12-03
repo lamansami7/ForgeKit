@@ -208,20 +208,25 @@ def get_branches(path: Path | str = ".") -> dict[str, object]:
         args = (
             ["git", "branch"]
             + (["-r"] if remote_flag else [])
-            + ["--format=%(refname:short) %(HEAD)"]
+            # Tab delimiter: branch names may contain spaces, and a detached
+            # HEAD renders %(refname:short) as a multi-word decorated string.
+            + ["--format=%(refname:short)%09%(HEAD)"]
         )
         r = run_command(args, cwd=p)
         if r.returncode:
             raise RuntimeError(f"Could not list git branches: {r.stderr.strip()}")
         for line in r.stdout.splitlines():
-            fields = line.split()
-            if not fields:
+            name, _, head = line.partition("\t")
+            if not name:
                 continue
-            name = fields[0]
+            if name.startswith("(HEAD"):
+                # Detached HEAD: there is no branch to report, so skip the
+                # pseudo-entry instead of showing a decorated commit string.
+                continue
             if remote_flag:
                 remote.append(name)
             else:
-                is_current = len(fields) > 1 and fields[1] == "*"
+                is_current = head.strip() == "*"
                 if is_current:
                     current = name
                 local.append(name + (" (current)" if is_current else ""))
